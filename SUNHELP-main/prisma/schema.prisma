@@ -1,0 +1,240 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id              String    @id @default(cuid())
+  name            String
+  email           String    @unique
+  emailVerified   DateTime?
+  password        String
+  role            Role      @default(CLIENT)
+  image           String?
+  phone           String?
+  company         String?
+  twoFactorEnabled Boolean  @default(false)
+  twoFactorSecret String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  lastLoginAt     DateTime?
+  lastLoginIP     String?
+  isActive        Boolean   @default(true)
+
+  // Relations
+  accounts         Account[]
+  sessions         Session[]
+  passwordHistory  PasswordHistory[]
+  passwordResets   PasswordReset[]
+  auditLogs        AuditLog[]
+  ticketsCreated   Ticket[] @relation("creator")
+  ticketsAsClient  Ticket[] @relation("client")
+  ticketsAssigned  Ticket[] @relation("assignee")
+  comments         Comment[]
+  timeSessions     TimeSession[]
+  clientInvoices   Invoice[] @relation("client")
+  developerInvoices Invoice[] @relation("developer")
+
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model PasswordHistory {
+  id        String   @id @default(cuid())
+  userId    String
+  password  String
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_history")
+}
+
+model PasswordReset {
+  id        String   @id @default(cuid())
+  userId    String
+  token     String   @unique
+  expires   DateTime
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("password_resets")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  details   Json?
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@map("audit_logs")
+}
+
+model Ticket {
+  id            String   @id @default(cuid())
+  number        String   @unique
+  title         String
+  description   String
+  status        String   @default("NEW")
+  priority      String   @default("MEDIUM")
+  category      String?
+  subCategory   String?
+  
+  // Temps et tarification
+  estimatedTime Int?
+  actualTime    Int?
+  complexity    String?
+  dayType       String?
+  hourlyRate    Float?
+  price         Float?
+  
+  // Relations utilisateurs
+  createdById   String
+  clientId      String?
+  assignedToId  String?
+  invoiceId     String?
+  
+  // Dates
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+  resolvedAt    DateTime?
+  closedAt      DateTime?
+  
+  // Relations
+  createdBy     User       @relation("creator", fields: [createdById], references: [id])
+  client        User?      @relation("client", fields: [clientId], references: [id])
+  assignedTo    User?      @relation("assignee", fields: [assignedToId], references: [id])
+  comments      Comment[]
+  timeSessions  TimeSession[]
+  invoice       Invoice?   @relation(fields: [invoiceId], references: [id])
+
+  // Index pour les performances
+  @@index([status])
+  @@index([priority])
+  @@index([createdById])
+  @@index([clientId])
+  @@index([assignedToId])
+  @@index([createdAt])
+  @@map("tickets")
+}
+
+model Comment {
+  id         String   @id @default(cuid())
+  content    String
+  ticketId   String
+  userId     String
+  isInternal Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@index([createdAt])
+  @@map("comments")
+}
+
+model TimeSession {
+  id        String   @id @default(cuid())
+  ticketId  String
+  userId    String
+  startTime DateTime
+  endTime   DateTime?
+  duration  Int?
+  note      String?
+  createdAt DateTime @default(now())
+
+  ticket Ticket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  user   User   @relation(fields: [userId], references: [id])
+
+  @@index([ticketId])
+  @@index([userId])
+  @@index([startTime])
+  @@map("time_sessions")
+}
+
+model Invoice {
+  id          String   @id @default(cuid())
+  number      String   @unique
+  clientId    String
+  developerId String?
+  status      String   @default("DRAFT")
+  amount      Float
+  tax         Float    @default(20)
+  total       Float
+  dueDate     DateTime
+  issuedAt    DateTime @default(now())
+  paidAt      DateTime?
+  notes       String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  client    User     @relation("client", fields: [clientId], references: [id])
+  developer User?    @relation("developer", fields: [developerId], references: [id])
+  tickets   Ticket[]
+
+  @@index([clientId])
+  @@index([status])
+  @@index([dueDate])
+  @@map("invoices")
+}
+
+enum Role {
+  ADMIN
+  MANAGER
+  DEVELOPER
+  CLIENT
+  ACCOUNTANT
+} 
